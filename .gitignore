@@ -1,0 +1,42 @@
+# Credentials
+token.txt
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Datasets
+data/
+AI_CYBER_PUBLIC_FOLDER/
+*.csv
+*.jsonl
+*.zip
+
+# Machine learning models
+models/
+model_18features*/
+model_19features*/
+model_LoRA*/
+*.gguf
+*.safetensors
+*.joblib
+*.pkl
+*.pt
+*.pth
+*.bin
+
+# Training outputs
+runs/
+checkpoints/
+checkpoint-*/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

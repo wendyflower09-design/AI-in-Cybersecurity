@@ -1,0 +1,62 @@
+﻿from run import *
+from math import comb
+def mcnemar(d):
+    a,b=int((d==1).sum()),int((d==-1).sum())
+    n=a+b
+    return a,b,min(1.,2*sum(comb(n,i) for i in range(min(a,b)+1))/(1<<n))
+def summarize():
+    scores=[];recalls=[];pairs=[];summary=[]
+    for dom,pre in domains.items():
+        joined=[]
+        agg={k:{} for k in roots}
+        for case,points in zip(ev.CASES,[15,15,30]):
+            path=source(pre,case)
+            x=read(path)
+            keys=pd.util.hash_pandas_object(x.drop(columns='packet_id'),index=False)
+            ix=pd.MultiIndex.from_arrays([keys,keys.groupby(keys).cumcount(),x.Label])
+            correct={}
+            for model in roots:
+                out=R/f'final_{model}_{dom}'/case
+                r=ev.score(path,out)
+                agg[model][case]=r
+                pred=read(out/'predictions.csv')
+                assert pred.packet_id.equals(x.packet_id)
+                correct[model]=(x.verdict==pred.final_action).astype(int)
+                scores.append(dict(domain=dom,case=case,model=model,correct=r['correct'],n=len(x),accuracy=r['accuracy'],
+                    ioc=r['ioc'],exact=r['drop_category_correct'],drop=r['drop'],cat_acc=r['drop_category_correct']/r['drop']))
+                if case!='normal':
+                    for cat,ids in x[x.Label=='1'].groupby('attack_cat').groups.items():
+                        sub=pred.loc[ids]
+                        recall=sub.final_action.isin(['DENY','DROP']).mean()
+                        can=sub.final_action!='DENY'
+                        exact=(sub.final_action=='DROP')&(sub.attack_cat_pred==cat)
+                        recalls.append(dict(domain=dom,case=case,category=cat,model=model,n=len(ids),recall=recall,
+                            action_acc=correct[model].loc[ids].mean(),category_recall=exact.sum()/can.sum() if can.any() else None))
+            delta=correct['rf']-correct['v2']
+            a,b,p=mcnemar(delta)
+            pairs.append(dict(domain=dom,case=case,rf_only=a,v2_only=b,p=p))
+            joined.append(pd.Series(delta.to_numpy(),index=ix,name=case))
+        both=pd.concat(joined,axis=1)
+        assert both.nunique(axis=1).max()==1
+        a,b,p=mcnemar(both.mean(axis=1))
+        pairs.append(dict(domain=dom,case='unique',rf_only=a,v2_only=b,p=p))
+        weights=np.array([15,15,30])/both.count().to_numpy()
+        contribution=both.fillna(0).to_numpy()@weights
+        draws=np.zeros(1000)
+        rng=np.random.default_rng(42)
+        strata=both.notna().to_numpy()@np.array([1,2,4])+both.index.get_level_values(2).astype(int).to_numpy()*8
+        for s in np.unique(strata):
+            vals,cnt=np.unique(contribution[strata==s],return_counts=True)
+            draws+=rng.multinomial(cnt.sum(),cnt/cnt.sum(),1000)@vals
+        pd.DataFrame({'difference':draws}).to_csv(R/f'bootstrap_{dom}.csv',index=False)
+        lo,hi=np.quantile(draws,[.025,.975])
+        res={k:ev.weighted(z) for k,z in agg.items()}
+        diff=res['rf']['detection']-res['v2']['detection']
+        assert np.isclose(contribution.sum(),diff)
+        summary.append(dict(domain=dom,unique=len(both),rf_det=res['rf']['detection'],v2_det=res['v2']['detection'],
+           rf_ioc=res['rf']['ioc'],v2_ioc=res['v2']['ioc'],difference=diff,lo=lo,hi=hi))
+    for name,rows in [('scores',scores),('recall',recalls),('pairs',pairs),('summary',summary)]:
+        pd.DataFrame(rows).to_csv(R/(name+'.csv'),index=False)
+if __name__=='__main__':
+    guard()
+    summarize()
